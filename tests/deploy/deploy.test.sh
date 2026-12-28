@@ -18,7 +18,13 @@ case "$1" in
 esac
 exit 0
 FAKE
-  chmod +x "$T/bin/docker"
+  cat > "$T/bin/df" <<'FAKE'
+#!/usr/bin/env bash
+echo 'Filesystem 1M-blocks Used Available Capacity Mounted on'
+echo "/dev/root 38000 9000 $(cat "$FAKE/free") 25% /"
+FAKE
+  chmod +x "$T/bin/docker" "$T/bin/df"
+  echo 2048 > "$T/free"
   echo elioo-web-aaa-1 > "$T/ps"; echo healthy > "$T/health"
   printf 'bbb\naaa\nzzz\nyyy\nxxx\n' > "$T/images"
   echo aaa > "$T/state/TAG"; : > "$T/log"
@@ -30,7 +36,7 @@ line_of() { grep -n -- "$1" "$T/log" | head -1 | cut -d: -f1; }
 setup; IMAGE_TAG=bbb run; rc=$?
 [ $rc -eq 0 ] && pass "deploy exits 0" || bad "deploy exit $rc: $(cat "$T/out")"
 grep -q -- 'pull ghcr.io/khondokertanvirhossain/elioo-web:bbb' "$T/log" && pass "pulls the tag" || bad "pull"
-grep -E -- '^run -d --name elioo-web-bbb-[0-9]+ --network n8n_edge --network-alias elioo-web --restart unless-stopped --memory 96m ghcr.io/khondokertanvirhossain/elioo-web:bbb$' "$T/log" >/dev/null && pass "runs on n8n_edge with the alias, no published port" || bad "run line: $(grep '^run' "$T/log")"
+grep -E -- '^run -d --name elioo-web-bbb-[0-9]+ --network web_edge --network-alias elioo-web --restart unless-stopped --memory 96m --log-opt max-size=10m --log-opt max-file=3 ghcr.io/khondokertanvirhossain/elioo-web:bbb$' "$T/log" >/dev/null && pass "runs on web_edge with the alias, memory and log limits" || bad "run line: $(grep '^run' "$T/log")"
 grep -q -- ' -p ' "$T/log" && bad "publishes a port" || pass "no -p"
 p=$(line_of '^pull'); r=$(line_of '^run'); h=$(line_of '^inspect'); o=$(line_of '^rm -f elioo-web-aaa-1')
 [ -n "$o" ] && [ "$p" -lt "$r" ] && [ "$r" -lt "$h" ] && [ "$h" -lt "$o" ] && pass "order: pull, run, health, remove old" || bad "order p=$p r=$r h=$h o=$o"
@@ -49,5 +55,13 @@ grep -q '^rm -f elioo-web-aaa-1' "$T/log" && bad "removed the old container" || 
 # 3. no IMAGE_TAG: fails before any docker call
 setup; unset IMAGE_TAG; run; rc=$?
 [ $rc -ne 0 ] && [ ! -s "$T/log" ] && pass "missing IMAGE_TAG fails with no docker calls" || bad "missing tag rc=$rc log=$(cat "$T/log")"
+
+# 4. low disk: stops before any docker pull or run (Clinioo shares the disk)
+setup; echo 2047 > "$T/free"; IMAGE_TAG=bbb run; rc=$?
+[ $rc -ne 0 ] && ! grep -qE '^(pull|run|rm|rmi) ' "$T/log" && pass "under 2048 MB free stops before pulling" || bad "low disk rc=$rc log=$(cat "$T/log")"
+[ "$(cat "$T/state/TAG")" = aaa ] && pass "low disk leaves TAG unchanged" || bad "low disk changed TAG"
+
+# 5. defaults to the VM's state directory
+grep -q '^STATE_DIR=${STATE_DIR:-/opt/web-sites/elioo-web}$' deploy/deploy.sh && pass "state lives in /opt/web-sites/elioo-web" || bad "STATE_DIR default"
 
 exit $fail

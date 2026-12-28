@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# eliooo.org deploy, run on the EC2 box by GitHub Actions:
-#   IMAGE_TAG=<git sha> bash ~/elioo-web/deploy.sh
-# Rollback: IMAGE_TAG=$(cat ~/elioo-web/PREV_TAG) bash ~/elioo-web/deploy.sh
+# eliooo.org deploy, run on the GCP VM eliooo-sg-01 by GitHub Actions:
+#   IMAGE_TAG=<git sha> bash /opt/web-sites/elioo-web/deploy.sh
+# Rollback: IMAGE_TAG=$(cat /opt/web-sites/elioo-web/PREV_TAG) bash /opt/web-sites/elioo-web/deploy.sh
 #
-# Zero downtime: the new container joins n8n_edge under the same alias (elioo-web) as the old one,
-# so the shared Caddy reaches either while both run. The old one is removed only once the new one is healthy.
+# Zero downtime: the new container joins web_edge under the same alias (elioo-web) as the old one,
+# so the tunnel (cloudflared-web) reaches either while both run. The old one is removed only once the new one is healthy.
 # Touches nothing but elioo-web containers and ghcr.io/khondokertanvirhossain/elioo-web images.
 set -euo pipefail
 
 : "${IMAGE_TAG:?IMAGE_TAG is required}"
 REPO=ghcr.io/khondokertanvirhossain/elioo-web
-STATE_DIR=${STATE_DIR:-$HOME/elioo-web}
-NETWORK=${NETWORK:-n8n_edge}
+STATE_DIR=${STATE_DIR:-/opt/web-sites/elioo-web}
+NETWORK=${NETWORK:-web_edge}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-60}
 KEEP=3
 NEW="elioo-web-${IMAGE_TAG:0:12}-$(date +%s)"
@@ -21,11 +21,15 @@ mkdir -p "$STATE_DIR"
 
 OLD=$(docker ps --filter 'name=^elioo-web-' --format '{{.Names}}' || true)
 
+# The VM is shared with Clinioo, whose deploys need 2 GB free.
+free_mb=$(df -Pm / | awk 'NR==2 {print $4}')
+if [ "$free_mb" -lt 2048 ]; then log "only ${free_mb} MB free on /; need 2048"; exit 1; fi
+
 log "pulling $REPO:$IMAGE_TAG"
 docker pull "$REPO:$IMAGE_TAG"
 
 log "starting $NEW"
-docker run -d --name "$NEW" --network "$NETWORK" --network-alias elioo-web --restart unless-stopped --memory 96m "$REPO:$IMAGE_TAG"
+docker run -d --name "$NEW" --network "$NETWORK" --network-alias elioo-web --restart unless-stopped --memory 96m --log-opt max-size=10m --log-opt max-file=3 "$REPO:$IMAGE_TAG"
 
 status=""
 for _ in $(seq 1 "$HEALTH_TIMEOUT"); do

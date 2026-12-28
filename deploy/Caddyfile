@@ -1,12 +1,35 @@
-# Inside the elioo-web image. Security headers and TLS live in the shared edge Caddy (~/n8n/Caddyfile).
+# Inside the elioo-web image. A Cloudflare Tunnel brings the traffic in: Cloudflare terminates TLS, this file does the rest
+# (security headers, http to https, www to the apex).
 {
 	admin off
 	auto_https off
 }
 
+# Imported again in handle_errors: an error drops the headers set on the way in.
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# http or https, straight to the apex in one hop.
+http://www.eliooo.org:8080 {
+	import security
+	redir https://eliooo.org{uri} 308
+}
+
 :8080 {
 	root * /srv
 	encode zstd gzip
+	import security
+
+	# The tunnel passes plain http through. Direct requests (the health check) carry no such header.
+	@http header X-Forwarded-Proto http
+	redir @http https://{host}{uri} 308
 
 	respond /healthz "ok" 200
 	redir /tanvir https://tanvir.eliooo.org 308
@@ -22,6 +45,7 @@
 	file_server
 
 	handle_errors {
+		import security
 		header Cache-Control "no-store"
 		rewrite * /404.html
 		file_server

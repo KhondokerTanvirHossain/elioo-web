@@ -1,4 +1,5 @@
-import { page, allHtml } from './helpers';
+import { readFileSync } from 'node:fs';
+import { page, allHtml, htmlPath } from './helpers';
 
 const d = page('/');
 
@@ -40,6 +41,9 @@ test('no blog teaser and no blog nav link when there are no posts', () => {
 });
 test('contact shows the address as text', () => {
   expect(d.querySelector('.e-contact__mail')?.textContent).toBe('k.tanvir.hossain@gmail.com');
+});
+test('the address is wrapped so Cloudflare leaves it readable without JavaScript', () => {
+  expect(readFileSync(htmlPath('/'), 'utf8')).toMatch(/<!--email_off-->\s*<a [^>]*href="mailto:k\.tanvir\.hossain@gmail\.com"[^>]*>k\.tanvir\.hossain@gmail\.com<\/a>\s*<!--\/email_off-->/);
 });
 test('sections the nav points at exist', () => {
   for (const id of ['products', 'founder', 'contact']) expect(d.getElementById(id)).not.toBeNull();

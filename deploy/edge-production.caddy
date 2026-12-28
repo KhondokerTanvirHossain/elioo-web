@@ -1,4 +1,5 @@
 
+# Fallback only: eliooo.org on the old EC2 box; the live site runs on the GCP VM (docs/RUNBOOK.md).
 # eliooo.org (elioo-web repo, deploy/edge-production.caddy). Replaces the staging block at cutover; see docs/RUNBOOK.md.
 eliooo.org {
 	encode zstd gzip
