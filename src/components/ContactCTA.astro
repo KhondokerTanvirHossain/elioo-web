@@ -7,7 +7,8 @@ const c = site.contact;
     <p class="e-eyebrow">Contact</p>
     <h2 id="contact-h" class="e-contact__title">{c.before} <span class="e-accent">{c.accent}</span></h2>
     <p class="e-contact__line">{c.line}</p>
-    <a class="e-contact__mail" href={`mailto:${c.email}`}>{c.email}</a>
+    {/* The comments stop Cloudflare from replacing the address with a script-decoded placeholder. */}
+    <!--email_off--><a class="e-contact__mail" href={`mailto:${c.email}`}>{c.email}</a><!--/email_off-->
   </div>
 </section>
 

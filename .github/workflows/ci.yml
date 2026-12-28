@@ -32,13 +32,14 @@ jobs:
         run: bash tests/deploy/deploy.test.sh
 
   deploy:
-    name: Build image and deploy to EC2
+    name: Build image and deploy to the GCP VM
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    # GCP_VM_FINGERPRINT is the VM's ECDSA host key: the appleboy actions check that one, not ed25519.
     # One deploy at a time; never cancel one halfway.
     concurrency:
       group: deploy-elioo-web
@@ -70,11 +71,12 @@ jobs:
         if: steps.tip.outputs.current == 'true'
         uses: appleboy/scp-action@v1
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
+          host: ${{ secrets.GCP_VM_HOST }}
+          username: ${{ secrets.GCP_VM_USER }}
+          key: ${{ secrets.GCP_VM_SSH_KEY }}
+          fingerprint: ${{ secrets.GCP_VM_FINGERPRINT }}
           source: deploy/deploy.sh
-          target: /home/ec2-user/elioo-web
+          target: /opt/web-sites/elioo-web
           strip_components: 1
       - name: Deploy on server
         if: steps.tip.outputs.current == 'true'
@@ -82,11 +84,12 @@ jobs:
         env:
           IMAGE_TAG: ${{ github.sha }}
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
+          host: ${{ secrets.GCP_VM_HOST }}
+          username: ${{ secrets.GCP_VM_USER }}
+          key: ${{ secrets.GCP_VM_SSH_KEY }}
+          fingerprint: ${{ secrets.GCP_VM_FINGERPRINT }}
           envs: IMAGE_TAG
-          script: IMAGE_TAG="$IMAGE_TAG" bash /home/ec2-user/elioo-web/deploy.sh
+          script: IMAGE_TAG="$IMAGE_TAG" bash /opt/web-sites/elioo-web/deploy.sh
       - name: Smoke test
         id: smoke
         if: steps.tip.outputs.current == 'true'
@@ -97,8 +100,9 @@ jobs:
         if: failure() && steps.smoke.outcome == 'failure'
         uses: appleboy/ssh-action@v1
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
+          host: ${{ secrets.GCP_VM_HOST }}
+          username: ${{ secrets.GCP_VM_USER }}
+          key: ${{ secrets.GCP_VM_SSH_KEY }}
+          fingerprint: ${{ secrets.GCP_VM_FINGERPRINT }}
           script: |
-            if [ -s ~/elioo-web/PREV_TAG ]; then IMAGE_TAG=$(cat ~/elioo-web/PREV_TAG) bash ~/elioo-web/deploy.sh; else echo "No previous tag: first deploy, nothing to roll back to"; fi
+            if [ -s /opt/web-sites/elioo-web/PREV_TAG ]; then IMAGE_TAG=$(cat /opt/web-sites/elioo-web/PREV_TAG) bash /opt/web-sites/elioo-web/deploy.sh; else echo "No previous tag: first deploy, nothing to roll back to"; fi
